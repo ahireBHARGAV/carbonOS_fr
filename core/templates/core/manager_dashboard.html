@@ -1,0 +1,76 @@
+{% extends 'core/base.html' %}
+{% block content %}
+<div class="max-w-7xl mx-auto space-y-8">
+    
+    {% if latest_result %}
+    <div class="space-y-4">
+        <div class="fresh-card p-6 bg-indigo-900 text-white border-none shadow-xl border-l-8 border-indigo-400">
+            <div class="flex items-center gap-3 mb-3">
+                <i class="fa-solid fa-wand-magic-sparkles text-indigo-300"></i>
+                <span class="text-[10px] font-black uppercase tracking-widest text-indigo-400">AI Optimization Strategy</span>
+            </div>
+            <p class="text-xl font-medium italic">"{{ ai_tip }}"</p>
+        </div>
+
+        <div class="fresh-card p-8 bg-slate-900 text-white border-none shadow-2xl animate-pulse">
+            <div class="flex items-center gap-4 mb-4">
+                <div class="w-10 h-10 bg-indigo-500/20 rounded-xl flex items-center justify-center">
+                    <i class="fa-solid fa-microchip-ai text-green-400 text-2xl"></i>
+                </div>
+                <span class="text-[10px] font-black uppercase tracking-widest text-slate-400">Live AI Extraction Result</span>
+            </div>
+            
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+                <div>
+                    <p class="text-xs font-bold uppercase tracking-widest text-slate-500 mb-1">Source: {{ latest_result.get_bill_type_display }}</p>
+                    <h2 class="text-5xl font-black text-white tracking-tighter">
+                        {{ latest_result.extracted_value|floatformat:1 }} <span class="text-xl text-slate-500 uppercase">Units</span>
+                    </h2>
+                </div>
+                
+                <div class="bg-white/5 p-6 rounded-[2rem] border border-white/10 flex flex-col items-end">
+                    <p class="text-xs font-bold uppercase tracking-widest text-red-400 mb-1">Carbon Impact Added</p>
+                    <h2 class="text-4xl font-black text-red-500 tracking-tighter">
+                        +{{ latest_result.extracted_value|floatformat:2 }} kg
+                    </h2>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <header class="mb-8 pt-6">
+        <h1 class="text-3xl font-bold text-slate-900">Developer Impact Analysis</h1>
+        <p class="text-slate-500">Real-time expenditure breakdown by employee node.</p>
+    </header>
+
+    <div class="fresh-card p-8 bg-white shadow-sm border border-slate-50">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left">
+                <thead class="text-[10px] font-black uppercase text-slate-400 border-b border-slate-50">
+                    <tr>
+                        <th class="py-4">Employee Node</th>
+                        <th class="py-4">Company Role</th>
+                        <th class="py-4 text-right">Total Impact</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-50">
+                    {% for dev in reports %}
+                    <tr class="group hover:bg-slate-50 transition-colors">
+                        <td class="py-5 font-bold text-slate-900">{{ dev.username|upper }}</td>
+                        <td class="py-5">
+                            <span class="px-3 py-1 bg-slate-100 text-slate-600 rounded-lg text-[10px] font-black uppercase">
+                                {{ dev.profile.get_department_display }}
+                            </span>
+                        </td>
+                        <td class="py-5 text-right font-black text-red-600">
+                            {{ dev.total_carbon|default:0|floatformat:2 }} kg
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends 'core/base.html' %}
+{% block content %}
+<div class="max-w-7xl mx-auto space-y-8">
+    <div>
+        <h1 class="text-3xl font-bold text-slate-900">Bill Audit Vault</h1>
+        <p class="text-slate-500 font-medium">Historical archive of AI-verified infrastructure documents.</p>
+    </div>
+
+    <div class="fresh-card p-8 bg-white shadow-sm border border-slate-50">
+        <h3 class="font-black text-slate-400 text-[10px] uppercase tracking-widest mb-6">Verified History</h3>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left">
+                <thead class="text-[10px] font-black uppercase text-slate-400 border-b border-slate-50">
+                    <tr>
+                        <th class="py-4">Timestamp</th>
+                        <th class="py-4">Source</th>
+                        <th class="py-4">Extracted Units</th>
+                        <th class="py-4">Verification</th>
+                        <th class="py-4 text-right">Raw Reference</th>
+                    </tr>
+                </thead>
+                <tbody class="text-sm">
+                    {% for bill in bills %}
+                    <tr class="border-b border-slate-50 group hover:bg-slate-50 transition-colors">
+                        <td class="py-4 text-slate-500 font-mono">{{ bill.uploaded_at|date:"M d, H:i" }}</td>
+                        <td class="py-4 font-bold text-slate-900">
+                            {% if bill.bill_type == 'ELEC' %}⚡ OFFICE_GRID{% else %}☁️ CLOUD_INST{% endif %}
+                        </td>
+                        <td class="py-4 text-green-600 font-black">+{{ bill.extracted_value|floatformat:1 }} units</td>
+                        <td class="py-4">
+                            <span class="px-3 py-1 bg-green-50 text-green-600 text-[9px] font-black rounded-lg border border-green-100">
+                                <i class="fa-solid fa-check-double mr-1"></i> GEMINI_VERIFIED
+                            </span>
+                        </td>
+                        <td class="py-4 text-right">
+                            <a href="{{ bill.bill_image.url }}" target="_blank" class="text-indigo-500 hover:text-indigo-700 font-bold text-xs flex items-center justify-end gap-1">
+                                VIEW_DOC <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="5" class="py-12 text-center text-slate-300 font-black uppercase tracking-widest">No AI Audits Performed Yet</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

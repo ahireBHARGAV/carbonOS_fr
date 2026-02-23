@@ -3,53 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GreenStep | Environmental Ledger</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <title>GreenStep | ESG Intelligence</title>
+   <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
-        
-        body { 
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            background-color: #f1f5f9; 
-            color: #0f172a; 
-            scroll-behavior: smooth;
-        }
-        
-        /* High-Contrast Glassmorphism Card */
-        .fresh-card { 
-            background: white;
-            border: 2px solid #e2e8f0; 
-            border-radius: 2rem;
-            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05); 
-        }
-
-        /* Navigation State Management */
-        .nav-link { 
-            color: #94a3b8; 
-            font-size: 1.4rem;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            position: relative;
-        }
-        
-        .nav-link:hover { 
-            color: #16a34a; 
-            transform: translateY(-2px);
-        }
-
-        /* Active Indicator Dot */
-        .nav-link.active::after {
-            content: '';
-            position: absolute;
-            bottom: -8px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 4px;
-            height: 4px;
-            background-color: #16a34a;
-            border-radius: 50%;
-        }
-
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; color: #0f172a; scroll-behavior: smooth; }
+        .fresh-card { background: white; border: 2px solid #e2e8f0; border-radius: 2rem; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05); }
+        .nav-link { color: #94a3b8; font-size: 1.4rem; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); position: relative; }
+        .nav-link:hover { color: #16a34a; transform: translateY(-2px); }
+        .nav-link.active::after { content: ''; position: absolute; bottom: -8px; left: 50%; transform: translateX(-50%); width: 4px; height: 4px; background-color: #16a34a; border-radius: 50%; }
         .nav-link.active { color: #0f172a; }
     </style>
 </head>
@@ -64,16 +27,30 @@
             <i class="fa-solid fa-house"></i>
         </a>
         
-        <a href="{% url 'log_activity' %}" class="nav-link {% if request.resolver_match.url_name == 'log_activity' %}active{% endif %}" title="Log Activity">
-            <i class="fa-solid fa-plus-circle"></i>
-        </a>
-        
-        <a href="{% url 'trends' %}" class="nav-link {% if request.resolver_match.url_name == 'trends' %}active{% endif %}" title="Analytics">
+        {% if not user.is_staff %}
+            <a href="{% url 'log_activity' %}" class="nav-link {% if request.resolver_match.url_name == 'log_activity' %}active{% endif %}" title="Log Activity">
+                <i class="fa-solid fa-plus-circle"></i>
+            </a>
+            <a href="{% url 'history' %}" class="nav-link {% if request.resolver_match.url_name == 'history' %}active{% endif %}" title="My History">
+                <i class="fa-solid fa-clock-rotate-left"></i>
+            </a>
+        {% endif %}
+
+        {% if user.is_staff %}
+            <a href="{% url 'manager_dashboard' %}" 
+               class="nav-link {% if request.resolver_match.url_name == 'manager_dashboard' %}active{% endif %}" 
+               title="Expenditure Analysis">
+                <i class="fa-solid fa-circle-user text-indigo-600"></i>
+            </a>
+            <a href="{% url 'bill_history' %}" 
+               class="nav-link {% if request.resolver_match.url_name == 'bill_history' %}active{% endif %}" 
+               title="Bill Audit Trail">
+                <i class="fa-solid fa-list-check text-blue-500"></i>
+            </a>
+        {% endif %}
+
+        <a href="{% url 'trends' %}" class="nav-link {% if request.resolver_match.url_name == 'trends' %}active{% endif %}" title="Analytics Trends">
             <i class="fa-solid fa-chart-line"></i>
-        </a>
-        
-        <a href="{% url 'history' %}" class="nav-link {% if request.resolver_match.url_name == 'history' %}active{% endif %}" title="History">
-            <i class="fa-solid fa-clock-rotate-left"></i>
         </a>
     </div>
 
@@ -96,10 +73,5 @@
 <main class="flex-1 p-6 lg:p-12 overflow-y-auto">
     {% block content %}{% endblock %}
 </main>
-
-<script>
-    // Visual feedback for active links if needed via JS
-    console.log("GreenStep Engine: v1.0.4 Online");
-</script>
 </body>
 </html>

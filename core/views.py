@@ -6,10 +6,235 @@ from django.contrib.auth import login, authenticate, logout
 from django.contrib.auth.forms import AuthenticationForm
 from django.db.models import Sum
 from django.db.models.functions import TruncMonth
-
-from .models import CarbonEntry, Category, Profile
+from django.contrib.auth.models import User
+from urllib3 import request  # <--- ADD THIS LINE
+from .models import BillUpload, CarbonEntry, Category, Profile
 from .forms import ExtendedRegisterForm
 from .utils import render_to_pdf
+from django.contrib.admin.views.decorators import staff_member_required
+import google.generativeai as genai
+from PIL import Image
+from django.shortcuts import render, redirect
+from django.contrib import messages
+
+
+
+from reportlab.lib.pagesizes import A4
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib import colors
+from django.http import HttpResponse
+
+from datetime import datetime  # Fixes the 'module has no attribute now' error
+from django.http import HttpResponse
+from django.db.models import Sum
+from reportlab.lib.pagesizes import A4
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib import colors
+
+genai.configure(api_key="AIzaSyD3b5t-wWcVn0xdXnmV6Xv1-9DkcJY8et0")
+
+@staff_member_required
+def export_manager_pdf(request):
+    response = HttpResponse(content_type='application/pdf')
+    response['Content-Disposition'] = 'attachment; filename="GreenStep_Global_Audit.pdf"'
+
+    doc = SimpleDocTemplate(response, pagesize=A4)
+    elements = []
+    styles = getSampleStyleSheet()
+
+    # Title & Header
+    elements.append(Paragraph("GreenStep: Organizational ESG Audit Report", styles['Title']))
+    # This now works because of 'from datetime import datetime'
+    elements.append(Paragraph(f"Generated on: {datetime.now().strftime('%Y-%m-%d %H:%M')}", styles['Normal']))
+    elements.append(Spacer(1, 20))
+
+    # --- SECTION 1: DEVELOPER EXPENDITURE ---
+    elements.append(Paragraph("1. Developer Operational Impact", styles['Heading2']))
+    dev_data = [["Developer", "Department", "Total CO2 (kg)"]]
+    
+    users = User.objects.select_related('profile').annotate(
+        total=Sum('carbonentry__co2_total')).order_by('-total')
+    
+    for user in users:
+        dev_data.append([
+            user.username, 
+            user.profile.get_department_display(), 
+            f"{user.total or 0:.2f}"
+        ])
+
+    t1 = Table(dev_data, colWidths=[150, 150, 100])
+    t1.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e293b')), # Slate-800
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+    ]))
+    elements.append(t1)
+    elements.append(Spacer(1, 20))
+
+    # --- SECTION 2: AI-ANALYZED INFRASTRUCTURE (The Fix) ---
+    elements.append(Paragraph("2. Master Utility & Infrastructure (AI Verified)", styles['Heading2']))
+    bill_data = [["Date", "Type", "Units (kWh)", "CO2 Impact"]]
+    
+    # Corrected sorting field: uploaded_at
+    bills = BillUpload.objects.all().order_by('-uploaded_at') 
+    for b in bills:
+        bill_data.append([
+            b.uploaded_at.strftime('%Y-%m-%d'), # Corrected field
+            b.bill_type,
+            f"{b.extracted_value:.1f}",
+            f"{b.extracted_value * 0.85:.2f} kg"
+        ])
+
+    t2 = Table(bill_data, colWidths=[100, 100, 100, 100])
+    t2.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#166534')), # Green-800
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+    ]))
+    elements.append(t2)
+    
+    # --- FINAL SUMMARY ---
+    elements.append(Spacer(1, 30))
+    # Combined math for the final tally
+    total_dev = users.aggregate(Sum('carbonentry__co2_total'))['carbonentry__co2_total__sum'] or 0
+    total_bills = (bills.aggregate(Sum('extracted_value'))['extracted_value__sum'] or 0) * 0.85
+    grand_total = total_dev + total_bills
+    
+    elements.append(Paragraph(f"TOTAL ORGANIZATIONAL FOOTPRINT: {grand_total:.2f} kg CO2", styles['Heading1']))
+
+    doc.build(elements)
+    return response
+
+
+from django.shortcuts import render, redirect
+from django.contrib import messages
+from django.db.models import Sum
+from django.contrib.auth.decorators import login_required
+from django.contrib.admin.views.decorators import staff_member_required
+from .models import CarbonEntry, BillUpload, User
+import google.generativeai as genai
+from PIL import Image
+@login_required
+def dashboard(request):
+    latest_result = None
+    new_bill_tip = ""
+
+    # --- 1. POST Logic (Manager Activity) ---
+    if request.method == "POST" and 'bill_img' in request.FILES:
+        file = request.FILES.get('bill_img')
+        b_type = request.POST.get('b_type')
+        manual_val = request.POST.get('manual_val')
+
+        if not b_type:
+            messages.error(request, "Please select a bill type.")
+            return redirect('dashboard')
+
+        if file:
+            try:
+                # Create entry
+                bill = BillUpload.objects.create(manager=request.user, bill_image=file, bill_type=b_type)
+                
+                # Manual entry bypasses AI quota
+                if manual_val and manual_val.strip():
+                    bill.extracted_value = float(manual_val)
+                    new_bill_tip = f"Manual Audit: Strategic reduction for {bill.get_bill_type_display()}."
+                    latest_result = bill
+                else:
+                    # AI Extraction
+                    model = genai.GenerativeModel('models/gemini-2.0-flash')
+                    img = Image.open(bill.bill_image.path)
+                    response = model.generate_content(["Find units. Return ONLY numerical value.", img])
+                    bill.extracted_value = float(response.text.strip())
+                    new_bill_tip = model.generate_content(f"Suggest 1 tip for {bill.extracted_value} units.").text
+                    latest_result = bill
+                
+                bill.save()
+                messages.success(request, "Data Analysed Successfully!")
+            except Exception as e:
+                print(f"DEBUG CRASH: {str(e)}")
+                new_bill_tip = "AI node busy. Suggestion: Optimize server cooling loads."
+                # Fallback to the most recent record
+                latest_result = BillUpload.objects.filter(manager=request.user).order_by('-uploaded_at').first()
+
+    # --- 2. Role-Based Context Logic ---
+    if request.user.is_staff:
+        # Manager Oversight Context
+        dev_total = CarbonEntry.objects.aggregate(Sum('co2_total'))['co2_total__sum'] or 0
+        bill_total_units = BillUpload.objects.aggregate(Sum('extracted_value'))['extracted_value__sum'] or 0
+        grand_total = dev_total + (bill_total_units * 0.85)
+
+        context = {
+            'company_total': grand_total,
+            'is_manager': True,
+            'latest_result': latest_result,
+            'ai_tip': new_bill_tip if new_bill_tip else "Ready for new audit scan.",
+            'stats': {
+                'active_nodes': User.objects.count(),
+                'bill_units': round(bill_total_units, 1),
+                'offset_target': round(grand_total / 21, 1),
+            }
+        }
+    else:
+        # Developer Personal Context
+        user_entries = CarbonEntry.objects.filter(user=request.user).order_by('-created_at')
+        user_total = user_entries.aggregate(Sum('co2_total'))['co2_total__sum'] or 0
+        
+        context = {
+            'is_manager': False,
+            'metrics': {
+                'total': round(user_total, 2),
+                'ai_tip': "Optimize your code loops to reduce CPU energy consumption."
+            },
+            'user_entries': user_entries
+        }
+    
+    return render(request, 'core/dashboard.html', context)
+@staff_member_required
+def manager_panel(request):
+    latest_result = None 
+    ai_tip = "" # To store tip for the SPECIFIC bill uploaded
+    
+    if request.method == "POST":
+        file = request.FILES.get('bill_img')
+        bill_type = request.POST.get('b_type')
+        
+        if file:
+            bill = BillUpload.objects.create(manager=request.user, bill_image=file, bill_type=bill_type)
+            try:
+                model = genai.GenerativeModel('models/gemini-2.5-flash')
+                img = Image.open(bill.bill_image.path)
+                
+                # Extract numerical value
+                response = model.generate_content(["Find total consumption value. Return ONLY numerical value.", img])
+                bill.extracted_value = float(response.text.strip())
+                bill.save()
+                
+                # Generate specific reduction tip for this specific bill
+                tip_prompt = f"This utility bill shows {bill.extracted_value} units of {bill.bill_type}. Give one short, actionable executive tip to reduce this specific footprint."
+                ai_tip = model.generate_content(tip_prompt).text
+                
+                latest_result = bill 
+                messages.success(request, f"AI Analysis Complete!")
+            except Exception as e:
+                messages.error(request, f"AI Analysis failed: {str(e)}")
+
+    dev_reports = User.objects.annotate(total_carbon=Sum('carbonentry__co2_total')).order_by('-total_carbon')
+    
+    context = {
+        'reports': dev_reports,
+        'latest_result': latest_result,
+        'ai_tip': ai_tip, # New tip passed to oversight
+    }
+    return render(request, 'core/manager_dashboard.html', context)
+@staff_member_required
+def bill_history(request):
+    """ LIST ICON: Bill Archive """
+    bills = BillUpload.objects.all().order_by('-uploaded_at')
+    return render(request, 'core/bill_history.html', {'bills': bills})
 @login_required
 def delete_entry(request, entry_id):
     entry = get_object_or_404(CarbonEntry, id=entry_id, user=request.user)
@@ -37,45 +262,10 @@ def export_pdf(request):
         response['Content-Disposition'] = content
         return response
     return HttpResponse("Error generating PDF", status=400)
-@login_required
-def dashboard(request):
-    # 1. Fetch user-specific entries
-    user_entries = CarbonEntry.objects.filter(user=request.user).order_by('-created_at')
-    user_total = user_entries.aggregate(Sum('co2_total'))['co2_total__sum'] or 0
-    
-    # 2. Chart Telemetry
-    breakdown = user_entries.values('category__name').annotate(total=Sum('co2_total'))
-    circle_labels = [item['category__name'] for item in breakdown]
-    circle_values = [float(item['total']) for item in breakdown]
+import google.generativeai as genai
+from django.db.models import Sum
 
-    # 3. Departmental Context (Requires Profile)
-    try:
-        profile = request.user.profile
-        dept_code = profile.department
-        dept_name = profile.get_department_display()
-    except Profile.DoesNotExist:
-        dept_code, dept_name = 'ENG', 'Engineering'
 
-    dept_total = CarbonEntry.objects.filter(
-        user__profile__department=dept_code
-    ).aggregate(Sum('co2_total'))['co2_total__sum'] or 0
-
-    personal_share = (user_total / dept_total * 100) if dept_total > 0 else 0
-
-    context = {
-        'metrics': {
-            'total': round(user_total, 2),
-            'trees': round(user_total / 21, 1),
-            'dept_name': dept_name,
-            'dept_code': dept_code,
-            'dept_total': round(dept_total, 2),
-            'personal_share': round(personal_share, 1),
-        },
-        'entries': user_entries[:10],
-        'circle_labels': circle_labels,
-        'circle_values': circle_values,
-    }
-    return render(request, 'core/dashboard.html', context)
 def register_view(request):
     if request.method == "POST":
         form = ExtendedRegisterForm(request.POST)
@@ -97,37 +287,65 @@ def login_view(request):
             user = form.get_user()
             login(request, user)
             
-            # Use 'next' from the URL, or default to 'dashboard'
+            # Get the 'next' parameter from the URL (e.g., /?next=/)
             next_url = request.GET.get('next')
-            if next_url:
-                return redirect(next_url)
-            return redirect('dashboard') # Force redirect to dashboard name
+            
+            # If next is empty, the root '/', or just a login link, use role-based logic
+            if not next_url or next_url == '/' or 'login' in next_url:
+                if user.is_staff:
+                    return redirect('manager_dashboard')  # Circle Icon
+                else:
+                    return redirect('dashboard')  # House Icon
+            
+            return redirect(next_url)
     else:
         form = AuthenticationForm()
+        
     return render(request, 'core/login.html', {'form': form})
+from django.db.models import Sum
+from django.db.models.functions import TruncMonth
+from .models import CarbonEntry, BillUpload
+import json
 
-
-
-
+@login_required # This is the essential fix
 def monthly_trends(request):
-    # Aggregate data
+    # 1. Base Query: If Manager, get all; if Employee, get only theirs
+    if request.user.is_staff:
+        entries = CarbonEntry.objects.all()
+        # Manager also sees AI-analyzed bill data
+        bill_monthly = (
+            BillUpload.objects.annotate(month=TruncMonth('uploaded_at'))
+            .values('month')
+            .annotate(total=Sum('extracted_value'))
+            .order_by('month')
+        )
+    else:
+        # Now safe because @login_required guarantees request.user is a valid User
+        entries = CarbonEntry.objects.filter(user=request.user)
+        bill_monthly = []
+
+    # 2. Aggregate Carbon Entries by Month
     monthly_data = (
-        CarbonEntry.objects.filter(user=request.user)
-        .annotate(month=TruncMonth('created_at'))
+        entries.annotate(month=TruncMonth('created_at')) 
         .values('month')
         .annotate(total_co2=Sum('co2_total'))
         .order_by('month')
     )
 
-    # Convert to clean lists for JavaScript
+    # 3. Prepare clean lists for Chart.js
     labels = [data['month'].strftime("%b %Y") for data in monthly_data]
-    values = [float(data['total_co2']) for data in monthly_data] # Ensure float type
+    values = [float(data['total_co2']) for data in monthly_data]
 
-    return render(request, 'core/trends.html', {
+    # 4. Final context for the updated template
+    context = {
         'labels': labels,
         'values': values,
-        'monthly_data': monthly_data
-    })
+        'monthly_data': monthly_data,
+        'bill_monthly': bill_monthly,
+        'current_month_val': values[-1] if values else 0,
+    }
+
+    return render(request, 'core/trends.html', context)
 
 @login_required
 def log_activity(request):
@@ -169,3 +387,35 @@ def log_activity(request):
 def history(request):
     entries = CarbonEntry.objects.filter(user=request.user).order_by('-created_at')
     return render(request, 'core/history.html', {'entries': entries})
+
+
+import google.generativeai as genai
+from PIL import Image
+
+def analyze_bill_with_ai(image_path):
+    # 1. Setup Gemini
+    genai.configure(api_key="YOUR_API_KEY")
+    model = genai.GenerativeModel('gemini-1.5-flash')
+    
+    # 2. Open the image and ask the question
+    img = Image.open(image_path)
+    prompt = "Look at this bill. Find the 'Total kWh' or 'Total Amount'. Return ONLY the number."
+    
+    response = model.generate_content([prompt, img])
+    return float(response.text.strip()) # Returns the number to the view
+
+# Inside your manager_panel view:
+    if request.method == "POST":
+        bill = BillUpload.objects.create(
+            manager=request.user,
+            bill_image=request.FILES.get('bill_image'),
+            bill_type=request.POST.get('bill_type', 'ELEC')
+        )
+        
+        # Trigger the analysis immediately
+        value = analyze_bill_with_ai(bill.bill_image.path)
+        bill.extracted_value = value
+    bill.is_processed = True
+    bill.save()
+    
+    return redirect('manager_dashboard')

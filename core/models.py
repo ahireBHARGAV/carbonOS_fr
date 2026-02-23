@@ -3,6 +3,20 @@ from django.contrib.auth.models import User
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
+
+class BillUpload(models.Model):
+    BILL_TYPES = [('ELEC', 'Electricity'), ('CLOUD', 'Cloud Infrastructure')]
+    manager = models.ForeignKey(User, on_delete=models.CASCADE)
+    bill_image = models.ImageField(upload_to='bills/') # Stores photo in /media/bills/
+    bill_type = models.CharField(max_length=5, choices=BILL_TYPES)
+    extracted_value = models.FloatField(default=0.0) # For OCR results
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    is_processed = models.BooleanField(default=False)
+    def __str__(self):
+        return f"{self.bill_type} - {self.uploaded_at.date()}"
+
+
+
 # 1. PROFILE MODEL: Handles user metadata and enterprise departments
 class Profile(models.Model):
     DEPARTMENTS = [
