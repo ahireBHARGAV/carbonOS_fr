@@ -92,7 +92,7 @@ def dashboard(request):
                     new_bill_tip = f"Manual Audit: Strategic reduction for {bill.get_bill_type_display()}."
                     latest_result = bill
                 else:
-                    model = genai.GenerativeModel('models/gemini-2.0-flash')
+                    model = genai.GenerativeModel('models/gemini-2.5-flash')
                     img = Image.open(bill.bill_image.path)
                     response = model.generate_content(["Find units. Return ONLY numerical value.", img])
                     bill.extracted_value = float(response.text.strip())
@@ -103,6 +103,7 @@ def dashboard(request):
                 messages.success(request, "Data Analysed Successfully!")
             except Exception as e:
                 print(f"DEBUG CRASH: {str(e)}")
+                messages.error(request, "AI Analysis quota exceeded. Please use manual entry.")
                 new_bill_tip = "AI node busy. Suggestion: Optimize server cooling loads."
                 latest_result = BillUpload.objects.filter(manager=request.user).order_by('-uploaded_at').first()
 
@@ -166,7 +167,8 @@ def manager_panel(request):
                 latest_result = bill
                 messages.success(request, "AI Analysis Complete!")
             except Exception as e:
-                messages.error(request, f"AI Analysis failed: {str(e)}")
+                print(f"DEBUG CRASH: {str(e)}")
+                messages.error(request, "AI Analysis quota exceeded. Please use manual entry.")
 
     dev_reports = User.objects.annotate(total_carbon=Sum('carbonentry__co2_total')).order_by('-total_carbon')
 
